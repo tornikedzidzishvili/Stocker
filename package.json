@@ -1,0 +1,36 @@
+{
+  "name": "stocker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Paper-trading sandbox for stocks and crypto - real market data, virtual money.",
+  "scripts": {
+    "dev": "next dev -p 3100",
+    "build": "next build",
+    "start": "next start -p 3100",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "db:reset": "node scripts/reset-db.mjs",
+    "test:market": "node scripts/test-market.mjs",
+    "test:analytics": "node --import ./scripts/lib/alias-loader.mjs scripts/test-analytics.mjs"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.62.0",
+    "clsx": "^2.1.1",
+    "lightweight-charts": "^5.0.5",
+    "lucide-react": "^0.468.0",
+    "next": "^16.3.1",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "recharts": "^2.15.0",
+    "tailwind-merge": "^2.6.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.2"
+  }
+}

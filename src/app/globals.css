@@ -1,0 +1,333 @@
+@import "tailwindcss";
+
+/* ============================================================================
+   Stocker design system — "Instrument"
+   ---------------------------------------------------------------------------
+   The app is a practice instrument, not a trading terminal. The chassis is a
+   matte cool slate; hairlines do the dividing; one periwinkle indicator hue
+   carries every interactive signal. Numbers are set in mono so a column of
+   prices reads like a gauge rather than like prose.
+
+   Two hues are RESERVED and mean exactly one thing anywhere in the app:
+     --color-gain (green)  a number went up
+     --color-loss (red)    a number went down
+   Nothing else may use them. That is why the categorical chart palette below
+   deliberately contains no green and no red.
+   ========================================================================= */
+
+@theme {
+  /* --- chassis ---------------------------------------------------------- */
+  --color-bg: #0a0e15;
+  --color-surface: #111722;
+  /* Elevated ABOVE the page: dialogs, tooltips, toasts, the active segment of
+     a segmented control. In light it is white; in dark it lifts off the card. */
+  --color-surface-raised: #18202d;
+  /* Inset below the page: input wells, chart wells, segmented-control tracks. */
+  --color-surface-sunken: #070a10;
+  /* A quiet fill that is always visibly distinct from `surface`: hover states,
+     secondary buttons, skeletons. Do not use `surface-raised` for these — it is
+     white in light mode and disappears on a white card. */
+  --color-subtle: #18202d;
+  --color-shimmer: rgba(255, 255, 255, 0.05);
+  --color-border: #212b3a;
+  --color-border-strong: #31405a;
+
+  /* --- ink -------------------------------------------------------------- */
+  --color-text: #e6ebf4;
+  --color-muted: #8d99ae;
+  --color-faint: #61708a;
+
+  /* --- indicator (the only saturated hue in the chrome) ------------------ */
+  --color-accent: #7b93f6;
+  --color-accent-hover: #99abff;
+  --color-accent-ink: #0a0e15;
+  --color-accent-quiet: rgba(123, 147, 246, 0.14);
+
+  /* --- reserved semantics ------------------------------------------------ */
+  --color-gain: #3ecf8e;
+  --color-loss: #f4636d;
+  --color-warn: #e9a13b;
+  --color-gain-quiet: rgba(62, 207, 142, 0.13);
+  --color-loss-quiet: rgba(244, 99, 109, 0.13);
+  --color-warn-quiet: rgba(233, 161, 59, 0.13);
+
+  /* --- categorical chart palette ----------------------------------------
+     Validated with the dataviz validator against the dark chart surface
+     (#111722): lightness band, chroma floor, adjacent-pair CVD separation
+     (worst 8.3 protan), normal-vision floor (worst 15.9) and 3:1 contrast all
+     pass. Assign in slot order, never cycle. A 7th category folds into
+     "Other" — do not invent a hue.
+     ---------------------------------------------------------------------- */
+  --color-chart-1: #6e8af0; /* periwinkle */
+  --color-chart-2: #b85fb2; /* orchid */
+  --color-chart-3: #bd720f; /* bronze */
+  --color-chart-4: #0b79a0; /* azure */
+  --color-chart-5: #956dd4; /* violet */
+  --color-chart-6: #10a6ad; /* cyan */
+  --color-chart-other: #4c5a70; /* the "Other" bucket — deliberately mute */
+
+  /* Sequential (magnitude) ramp — one hue, light to dark. */
+  --color-seq-1: #c9d7fa;
+  --color-seq-2: #a5bcf9;
+  --color-seq-3: #7c9aef;
+  --color-seq-4: #5a79d9;
+  --color-seq-5: #405cb5;
+  --color-seq-6: #2c4188;
+  --color-seq-7: #1b295a;
+
+  /* Chart chrome. Grid and axes must stay recessive. */
+  --color-grid: #1b2432;
+  --color-axis: #2b3849;
+
+  /* --- type -------------------------------------------------------------- */
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", Menlo,
+    Consolas, monospace;
+
+  /* A real scale: 1.2 minor third, snapped to whole pixels. */
+  --text-2xs: 0.6875rem; /* 11 — micro labels, ribbon ticks */
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem; /* 12 — table meta, captions */
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.8125rem; /* 13 — dense UI, table body */
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem; /* 15 — body prose */
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem; /* 18 — card titles */
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.375rem; /* 22 — section headings */
+  --text-xl--line-height: 1.875rem;
+  --text-2xl: 1.75rem; /* 28 — stat values */
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 2.25rem; /* 36 — hero equity figure */
+  --text-3xl--line-height: 2.5rem;
+
+  --tracking-label: 0.08em;
+
+  /* --- geometry ---------------------------------------------------------- */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.55);
+
+  /* --- motion ------------------------------------------------------------ */
+  --ease-out-instrument: cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+/* ============================================================================
+   Light theme. Opt-in via <html data-theme="light">; dark is the default and
+   the priority. Only the token values change — no component knows about it.
+   ========================================================================= */
+:root[data-theme="light"] {
+  --color-bg: #f4f6f9;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #eef1f5;
+  --color-subtle: #eef2f7;
+  --color-shimmer: rgba(16, 22, 35, 0.05);
+  --color-border: #dfe3ea;
+  --color-border-strong: #c3cad6;
+
+  --color-text: #101623;
+  --color-muted: #5b6577;
+  --color-faint: #7d8798;
+
+  --color-accent: #4a5fd4;
+  --color-accent-hover: #3a4dbb;
+  --color-accent-ink: #ffffff;
+  --color-accent-quiet: rgba(74, 95, 212, 0.1);
+
+  --color-gain: #0f8a54;
+  --color-loss: #c8323f;
+  --color-warn: #a56a05;
+  --color-gain-quiet: rgba(15, 138, 84, 0.1);
+  --color-loss-quiet: rgba(200, 50, 63, 0.1);
+  --color-warn-quiet: rgba(165, 106, 5, 0.1);
+
+  --color-grid: #e7eaf0;
+  --color-axis: #c9d0dc;
+
+  --shadow-raised: 0 1px 2px rgba(16, 22, 35, 0.06),
+    0 8px 24px rgba(16, 22, 35, 0.08);
+  --shadow-overlay: 0 24px 64px rgba(16, 22, 35, 0.18);
+}
+
+/* ============================================================================
+   Base
+   ========================================================================= */
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Every number in the app is a readout: mono, tabular, never re-flowing as
+     values tick. Applied to the elements that carry numbers rather than
+     globally, so prose keeps the grotesk. */
+  .num,
+  th[data-numeric="true"],
+  td[data-numeric="true"],
+  input[type="number"],
+  input[inputmode="decimal"] {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1, "zero" 1;
+    letter-spacing: -0.01em;
+  }
+
+  /* Tailwind's preflight inherits `font` into buttons but not casing or
+     tracking, which silently breaks any `.label` whose text is a button —
+     every `<Explain>` and every sortable column heading. */
+  button {
+    text-transform: inherit;
+    letter-spacing: inherit;
+  }
+
+  /* Small caps-style label used above every stat and section. */
+  .label {
+    font-size: var(--text-2xs);
+    line-height: var(--text-2xs--line-height);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--color-muted);
+    font-weight: 500;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
+
+  ::selection {
+    background: var(--color-accent-quiet);
+    color: var(--color-text);
+  }
+
+  /* Scrollbars belong to the chassis, not the OS. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-border-strong);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  /* Hairline that reads as an engraved seam rather than a drawn box. */
+  .seam {
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.03);
+  }
+
+  .stack-fade {
+    mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+  }
+}
+
+/* A value that just changed flashes its direction once — the only ambient
+   motion in the app, and the cheapest way to notice a tick you weren't
+   watching. */
+@keyframes tick-up {
+  0% {
+    background-color: var(--color-gain-quiet);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+@keyframes tick-down {
+  0% {
+    background-color: var(--color-loss-quiet);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.tick-up {
+  animation: tick-up 900ms var(--ease-out-instrument);
+}
+.tick-down {
+  animation: tick-down 900ms var(--ease-out-instrument);
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 56" width="260" height="56" role="img" aria-label="Stocker">
+  <title>Stocker</title>
+  <!-- Dial mark: the needle points up and to the right, the direction the
+       whole app is asking you about. Matches src/app/icon.svg. -->
+  <g transform="translate(4 4)">
+    <rect width="48" height="48" rx="11" fill="#0a0e15"/>
+    <circle cx="24" cy="24" r="15.5" fill="none" stroke="#31405a" stroke-width="2.5"/>
+    <path d="M24 24 L34.5 16" stroke="#7b93f6" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="24" cy="24" r="3.4" fill="#7b93f6"/>
+  </g>
+  <text x="68" y="36"
+        font-family="Archivo, 'Segoe UI', Helvetica, Arial, sans-serif"
+        font-size="27" font-weight="600" letter-spacing="-0.6"
+        fill="#e6ebf4">Stocker</text>
+</svg>

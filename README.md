@@ -1,4 +1,4 @@
-# Stocker
+<img src="docs/brand/logo.svg" alt="Stocker" width="230">
 
 **A paper-trading sandbox for learning to invest. Real market data, virtual money.**
 

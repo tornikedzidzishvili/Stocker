@@ -1,4 +1,4 @@
-# Stocker — build contract
+# Stocker — architecture & API reference
 
 Paper-trading sandbox. Real market data, virtual $5,000. Goal: **learn to invest**,
 mainly in stocks. Single local user, no auth.
@@ -14,18 +14,17 @@ Run: `npm run dev` → http://localhost:3100. Verify with `npm run typecheck`.
 ## 1. Non-negotiable rules
 
 1. **`src/lib/types.ts` is the contract.** Import types from `@/lib/types`. Do not
-   redefine them locally. Do not edit existing fields; append only if genuinely needed.
-2. **Stay inside your assigned file paths.** Other agents work in parallel. Writing
-   outside your paths causes conflicts and lost work.
-3. Every `/api` route returns `ApiResponse<T>` via the helpers in `@/lib/api`
+   redefine them locally. Changing an existing field breaks other layers — treat it
+   as append-mostly, and check every consumer before altering one.
+2. Every `/api` route returns `ApiResponse<T>` via the helpers in `@/lib/api`
    (`ok()`, `fail()`, `handle()`). Never return a bare object.
-4. Server-only modules (anything importing `@/lib/db`) must never be imported by a
+3. Server-only modules (anything importing `@/lib/db`) must never be imported by a
    `"use client"` component. Client components talk to the app only through `/api`.
-5. TypeScript strict. No `any` (use `unknown` + narrowing). No non-null `!` on
+4. TypeScript strict. No `any` (use `unknown` + narrowing). No non-null `!` on
    upstream API data — validate it.
-6. Money maths: round to cents with `Math.round(x * 100) / 100` when persisting cash.
+5. Money maths: round to cents with `Math.round(x * 100) / 100` when persisting cash.
    Never persist floating dust.
-7. Comment *why*, not *what*. Match the tone of `src/lib/db.ts`.
+6. Comment *why*, not *what*. Match the tone of `src/lib/db.ts`.
 
 ## 2. Symbol convention
 
@@ -53,7 +52,7 @@ Defaults live in `src/lib/settings.ts` (`DEFAULT_SETTINGS`), user-editable:
 
 ## 4. API surface (exact paths — the UI depends on these)
 
-### Market data — owned by **Agent A**
+### Market data (`src/lib/market`)
 | Route | Query | Returns |
 | --- | --- | --- |
 | `GET /api/market/search` | `q` | `Instrument[]` (stocks + crypto, max 12) |
@@ -63,7 +62,7 @@ Defaults live in `src/lib/settings.ts` (`DEFAULT_SETTINGS`), user-editable:
 | `GET /api/market/movers` | — | `{ gainers: Quote[]; losers: Quote[]; actives: Quote[]; crypto: Quote[] }` |
 | `GET /api/market/status` | — | `{ stock: MarketState; nextOpen: number; nextClose: number }` |
 
-### Trading & portfolio — owned by **Agent B**
+### Trading, portfolio & analytics (`src/lib/engine`, `src/lib/analytics`)
 | Route | Body / query | Returns |
 | --- | --- | --- |
 | `GET /api/orders` | `status?`, `limit?` | `Order[]` (newest first) |
@@ -80,7 +79,7 @@ Defaults live in `src/lib/settings.ts` (`DEFAULT_SETTINGS`), user-editable:
 | `GET /api/settings` · `PATCH` | `Partial<TradingSettings>` | `TradingSettings` |
 | `POST /api/account/reset` | `{ confirm: true }` | `Account` |
 
-`OrderPreview` (define in `src/lib/engine/types.ts` and re-export):
+`OrderPreview` is defined in `src/lib/engine/types.ts`:
 ```ts
 interface OrderPreview {
   estimatedPrice: number;      // fill price incl. slippage
@@ -98,23 +97,32 @@ interface OrderPreview {
 }
 ```
 
-## 5. File ownership
+## 5. Module map
 
 ```
-src/lib/types.ts, db.ts, api.ts, settings.ts, format.ts   LEAD — read-only for agents
-src/lib/market/**            + src/app/api/market/**       Agent A
-src/lib/engine/**            + src/app/api/{orders,positions,portfolio,
-  src/lib/analytics/**         trades,analytics,watchlist,journal,engine,
-                               settings,account}/**        Agent B
-src/app/layout.tsx, globals.css, src/components/ui/**,
-  src/components/shell/**, src/lib/hooks/**, providers      Agent C
-src/app/(trade|markets)/**, src/components/trade/**,
-  src/components/chart/**                                   Agent D
-src/app/(dashboard page|portfolio|analytics|journal|learn)/**,
-  src/components/analytics/**, src/components/portfolio/**  Agent E
+src/lib/types.ts      shared type contract - every layer imports from here
+src/lib/db.ts         SQLite schema, migrations, $5,000 seed
+src/lib/api.ts        ApiResponse envelope helpers (ok / fail / handle)
+src/lib/settings.ts   cost model defaults, user-editable
+src/lib/format.ts     display formatting + cn(); pnlColor() emits text-gain/loss
+
+src/lib/market/**     Yahoo + Binance fetchers, caching, market-hours logic
+src/lib/engine/**     order validation, fills, positions, cash ledger, matching
+src/lib/analytics/**  performance metrics and coaching insights
+src/lib/hooks/**      TanStack Query hooks; the only way client code reaches the API
+
+src/app/api/**        JSON API; every route returns ApiResponse<T>
+src/app/**            pages: dashboard, markets, trade, portfolio, analytics,
+                      journal, learn (plus /design, a live component reference)
+src/components/ui/**      design-system primitives
+src/components/shell/**   app frame, nav, account strip, symbol search
+src/components/{trade,chart,analytics,portfolio}/**   feature UI
 ```
 
-## 6. Design direction (Agent C sets it, D and E consume it)
+Anything importing `src/lib/db.ts` is server-only and must never be pulled into a
+`"use client"` component. Client code talks to the app through `/api` and the hooks.
+
+## 6. Design direction
 
 Audience: one person learning to invest. Bias toward **clarity over density** — this
 is not a pro terminal. Every number that matters should be legible at a glance, and

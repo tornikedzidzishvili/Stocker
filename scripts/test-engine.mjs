@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Integration test for the trading engine, portfolio accounting and money
- * math — real SQLite, real fills, real live quotes from Agent A's market
- * facade, nothing mocked.
+ * math — real SQLite, real fills, real live quotes from the market
+ * facade in src/lib/market, nothing mocked.
  *
  * ⚠️  FOOTGUN THIS SCRIPT USED TO BE: it opens with an unconditional
  * account reset. Once someone is actually trading in this app, running the

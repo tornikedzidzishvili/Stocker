@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # node:sqlite and native TypeScript stripping both need a recent Node.
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      # Only the offline suites run here. The trading-engine suites price their
+      # fills against live Yahoo and Binance quotes, so running them in CI would
+      # fail on rate limits and upstream outages rather than on real regressions
+      # — a red check that means nothing teaches contributors to ignore red
+      # checks. Run those locally before opening a PR; see the README.
+      - name: Market hours, DST, holidays and symbol parsing
+        run: npm run test:market
+
+      - name: Performance-metric maths
+        run: npm run test:analytics

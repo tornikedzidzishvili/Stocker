@@ -10,3 +10,9 @@ next-env.d.ts
 
 # Playwright MCP scratch output
 .playwright-mcp/
+
+# Local AI/editor tooling config - not part of the project
+CLAUDE.md
+AGENTS.md
+.claude/
+.cursor/

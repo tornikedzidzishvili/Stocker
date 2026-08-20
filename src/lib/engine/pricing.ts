@@ -10,6 +10,22 @@ export function roundCents(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/**
+ * Round to 1e-8 — kills floating-point dust without truncating real
+ * precision, for values that are NOT dollar amounts: per-unit prices
+ * (`average_cost`, `average_fill_price`) and fractional quantities. A
+ * $0.0000241 SHIB doesn't stop being priced in fractions of a cent just
+ * because dollars are cent-denominated — `roundCents` on a per-unit value
+ * rounds DOGE-and-cheaper assets to garbage (SHIB rounds clean to $0,
+ * turning cost basis into a division-by-zero). Only *totals* (cash, fees,
+ * notional, cost-basis sums, realized P&L) should ever go through
+ * `roundCents`; round the product of price×quantity to cents, never the
+ * per-unit price first.
+ */
+export function roundPrecise(value: number): number {
+  return Math.round(value * 1e8) / 1e8;
+}
+
 export interface FillPriceResult {
   price: number;
   /** Dollar slippage vs the reference price, already reflected in `price`. */

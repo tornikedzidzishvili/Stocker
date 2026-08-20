@@ -87,9 +87,11 @@ export default function LearnPage() {
                 Crypto trades around the clock and never queues.
               </p>
               <p className="mt-3 text-sm leading-relaxed text-muted">
-                Limit and stop orders rest until the market reaches your price. Because
-                Stocker has no background worker, resting orders are only checked while a
-                Stocker tab is open.
+                Limit and stop orders rest until the market reaches your price. Orders fill
+                whenever the Stocker server is running, whether or not a browser tab is
+                open. If the server itself was down when a queued market order should have
+                filled, it&rsquo;s caught up at that session&rsquo;s opening price the next
+                time the server checks - never expired just because nobody was watching.
               </p>
             </Panel>
 

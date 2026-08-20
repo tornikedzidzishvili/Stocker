@@ -9,7 +9,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { newId } from "@/lib/db";
 import type { Fill, TradingSettings } from "@/lib/types";
 import type { OrderRow } from "./types";
-import { computeFees, roundCents } from "./pricing";
+import { computeFees, roundCents, roundPrecise } from "./pricing";
 import { moveCash, releaseReservationForFill } from "./ledger";
 import { applyBuyFill, applySellFill } from "./positions";
 
@@ -33,9 +33,13 @@ export function executeFill(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(fillId, order.id, order.symbol, order.side, fillQuantity, fillPrice, fees, slippage, now);
 
-  const newFilledQuantity = roundCents4(order.filled_quantity + fillQuantity);
+  const newFilledQuantity = roundPrecise(order.filled_quantity + fillQuantity);
+  // average_fill_price is a per-unit price, not a dollar total — cent-rounding
+  // it here is exactly the bug that turned a $0.07513 DOGE fill into a stored
+  // $0.08 (and would round a sub-cent asset like SHIB to a flat, division-
+  // by-zero $0). Only the notional/fee *totals* below round to cents.
   const priorNotional = (order.average_fill_price ?? 0) * order.filled_quantity;
-  const newAverageFillPrice = (priorNotional + fillPrice * fillQuantity) / newFilledQuantity;
+  const newAverageFillPrice = roundPrecise((priorNotional + fillPrice * fillQuantity) / newFilledQuantity);
   const newFees = roundCents(order.fees + fees);
   const isComplete = newFilledQuantity >= order.quantity - 1e-6;
   const newStatus = isComplete ? "filled" : "pending";
@@ -43,7 +47,7 @@ export function executeFill(
   db.prepare(
     `UPDATE orders SET filled_quantity = ?, average_fill_price = ?, fees = ?, status = ?, updated_at = ?
      WHERE id = ?`,
-  ).run(newFilledQuantity, roundCents(newAverageFillPrice), newFees, newStatus, now, order.id);
+  ).run(newFilledQuantity, newAverageFillPrice, newFees, newStatus, now, order.id);
 
   if (order.side === "buy") {
     moveCash(db, -(notional + fees), "buy", order.id, `Buy ${fillQuantity} ${order.symbol} @ ${fillPrice}`, now);
@@ -67,9 +71,4 @@ export function executeFill(
     filledAt: now,
   };
   return { fill, order: updatedOrder };
-}
-
-/** Quantities can be fractional (crypto); round to 1e-8 to kill float dust without truncating real precision. */
-function roundCents4(value: number): number {
-  return Math.round(value * 1e8) / 1e8;
 }

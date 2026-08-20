@@ -8,7 +8,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { newId } from "@/lib/db";
 import type { AssetClass, Position } from "@/lib/types";
 import { getQuotes } from "@/lib/market";
-import { roundCents } from "./pricing";
+import { roundCents, roundPrecise } from "./pricing";
 
 interface PositionRow {
   symbol: string;
@@ -61,13 +61,18 @@ export function applyBuyFill(
   const totalCost = price * quantity + fees;
   const existing = getPositionRow(db, symbol);
 
+  // average_cost is a per-unit price, not a dollar total: cent-rounding it
+  // is what turned a real $0.07513 DOGE cost into a stored $0.08 (and would
+  // round a sub-cent asset like SHIB to a flat, division-by-zero $0) — see
+  // `roundPrecise`'s doc comment. Only *totals* (cash, fees, notional) round
+  // to cents; this rounds to 1e-8 purely to kill float dust.
   if (!existing) {
     // A fresh open (including re-opening after a prior full close, since
     // that deletes the row) starts with just this buy's note.
     db.prepare(
       `INSERT INTO positions (symbol, name, asset_class, quantity, average_cost, opened_at, updated_at, entry_note)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(symbol, name, assetClass, quantity, roundCents(totalCost / quantity), now, now, note?.trim() || null);
+    ).run(symbol, name, assetClass, quantity, roundPrecise(totalCost / quantity), now, now, note?.trim() || null);
     return;
   }
 
@@ -75,7 +80,7 @@ export function applyBuyFill(
   const newAverageCost = (existing.quantity * existing.average_cost + totalCost) / newQuantity;
   db.prepare("UPDATE positions SET quantity = ?, average_cost = ?, updated_at = ?, entry_note = ? WHERE symbol = ?").run(
     newQuantity,
-    roundCents(newAverageCost),
+    roundPrecise(newAverageCost),
     now,
     combineEntryNotes(existing.entry_note, note),
     symbol,

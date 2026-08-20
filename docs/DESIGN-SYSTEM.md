@@ -658,9 +658,10 @@ content** — do not add a sidebar, header or providers.
 ### `AppShell`
 
 `{ children }`. The frame: sidebar rail, the persistent account strip, the main
-scroll region. It also mounts `useEngineHeartbeat()` — Stocker has no server-side
-worker, so resting orders only get a chance to fill while a tab is open. Do not
-mount the heartbeat anywhere else.
+scroll region. It also mounts `useEngineHeartbeat()`, which keeps the tab you are
+looking at in step with the engine. Fills do not depend on it — a background
+worker ticks server-side every ~45s — so this is a responsiveness measure, not the
+filling mechanism. Do not mount the heartbeat anywhere else.
 
 ### `Page` — use this for every route
 
@@ -800,9 +801,20 @@ useEngineHeartbeat(): void
   from here as a client-side mirror of the engine's definition (CONTRACTS §4) —
   `errors` non-empty means the submit button stays disabled; `warnings` is
   non-blocking coaching; `willQueue` means it rests until the next open.
-- `useEngineHeartbeat` POSTs `/api/engine/tick` every 20s while visible and
-  invalidates the account when anything filled or expired. **Already mounted in
+- `useEngineHeartbeat` POSTs `/api/engine/tick` every 20s while the tab is visible
+  and invalidates the account when anything filled or expired. **Already mounted in
   `AppShell` — do not mount it again.**
+
+  It is **not** what makes orders fill. A background worker
+  (`src/lib/engine/worker.ts`, started by `src/instrumentation.ts`) runs the same
+  `tick()` server-side every ~45s, so resting orders fill with no browser open —
+  and if the server itself was down across a session open, the order is caught up
+  at that session's real historical opening price rather than expired. The hook
+  exists so a fill appears in the tab you are watching right away instead of up to
+  a worker interval later. `tick()` guards against overlapping runs (a second call
+  awaits the first), so the two callers cannot double-fill, and calling the route
+  concurrently is safe. Removing the hook would cost responsiveness, not
+  correctness.
 
 ### Watchlist, journal, settings
 

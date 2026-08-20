@@ -10,9 +10,13 @@ import { Sidebar } from "./Sidebar";
  * The frame every page renders inside: a fixed nav rail, the persistent
  * account strip, and the page's own scroll region.
  *
- * It also runs the engine heartbeat. Stocker has no server-side worker, so
- * resting orders only get a chance to fill while a tab is open — mounting that
- * here means it runs on every page and exactly once.
+ * It also runs the engine heartbeat. Fills no longer depend on this: a
+ * background worker (`src/lib/engine/worker.ts`, started from
+ * `src/instrumentation.ts`) ticks server-side every ~45s, so resting orders
+ * fill whether or not anyone has the app open. The heartbeat is here for
+ * responsiveness — it makes a fill appear in the tab you are actually looking
+ * at right away, instead of up to a worker interval later. Mounting it here
+ * means it runs on every page and exactly once.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   useEngineHeartbeat();

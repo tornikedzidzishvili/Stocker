@@ -111,7 +111,13 @@ export interface Order {
   averageFillPrice: number | null;
   /** Total commission + spread cost charged across fills. */
   fees: number;
-  /** Human-readable reason for `rejected` / `expired` / `cancelled`. */
+  /**
+   * Human-readable reason for `rejected` / `expired` / `cancelled`. Also
+   * used, without changing `status`, to explain a `filled` catch-up fill
+   * (an order whose session closed while the app wasn't running to
+   * evaluate it — see `engine/catchup.ts`) or a still-`pending` order
+   * that's waiting on a historical price to attempt one.
+   */
   statusReason: string | null;
   /** Free-text rationale the trader wrote when placing the order. */
   note: string | null;

@@ -33,11 +33,13 @@ import { placeOrder, cancelOrder, listOrders } from "@/lib/engine/orders";
 import { tick } from "@/lib/engine/matching";
 import { resetAccount } from "@/lib/engine/account";
 import { getPortfolioSummary } from "@/lib/engine/portfolio";
-import { getLivePositions } from "@/lib/engine/positions";
+import { getLivePositions, applyBuyFill, applySellFill, getPositionRow } from "@/lib/engine/positions";
 import { listTrades } from "@/lib/engine/trades";
 import { createJournalEntry, listJournal } from "@/lib/engine/journal";
-import { getQuotes } from "@/lib/market";
-import { getDb } from "@/lib/db";
+import { etDateString } from "@/lib/engine/snapshot";
+import { getQuotes, getCandles } from "@/lib/market";
+import { nextClose, nextOpen } from "@/lib/market/hours";
+import { getDb, newId, transaction } from "@/lib/db";
 import { ValidationError } from "@/lib/engine/errors";
 
 const args = process.argv.slice(2);
@@ -140,6 +142,28 @@ const call = ISOLATED ? isolatedCall : httpCall;
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Inserts a `pending` market order directly, bypassing `placeOrder`, so its
+ * `created_at` can be backdated — the only way to deterministically test
+ * `tick()`'s catch-up/expiry decision without waiting real hours for a
+ * session to close. Isolated-mode-only fixture helper.
+ */
+function insertRawOrder({ symbol, side = "buy", quantity, createdAt }) {
+  const db = getDb();
+  const id = newId("ord");
+  db.prepare(
+    `INSERT INTO orders
+       (id, symbol, asset_class, side, type, time_in_force, quantity, limit_price, stop_price,
+        status, filled_quantity, average_fill_price, fees, status_reason, note, created_at, updated_at)
+     VALUES (?, ?, 'stock', ?, 'market', 'day', ?, NULL, NULL, 'pending', 0, NULL, 0, NULL, NULL, ?, ?)`,
+  ).run(id, symbol, side, quantity, createdAt, createdAt);
+  return id;
+}
+
+function getOrderRow(id) {
+  return getDb().prepare("SELECT * FROM orders WHERE id = ?").get(id);
 }
 
 async function findOrder(id) {
@@ -396,6 +420,159 @@ async function main() {
   assert(!afterReset.some((e) => e.orderId != null), `every order-linked entry is gone after reset (${afterReset.filter((e) => e.orderId != null).length} remain)`);
   assert(afterReset.some((e) => e.title === "My own thinking, not tied to any order"), "the hand-written entry survived the reset");
   assert(afterReset.length === beforeReset.filter((e) => e.orderId == null).length, `only order-linked entries were removed (before: ${beforeReset.length}, after: ${afterReset.length})`);
+
+  // -------------------------------------------------------------------
+  if (ISOLATED) {
+    console.log("\n== catch-up fills for orders that missed their session ==");
+    // Needs direct order insertion (to backdate created_at) and an injected
+    // clock (tick(at) — see matching.ts), so this only runs in isolated
+    // mode. created_at is picked ~7 real days back so real historical daily
+    // candles exist for it (getCandles' "1M" lookback is relative to *now*,
+    // not to the backdated created_at), while the grace-window decision
+    // itself is driven entirely by the injected `at`, not real time — so
+    // which branch (fill / stale-expire / unresolvable) fires is fully
+    // deterministic regardless of when this suite actually runs.
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    // 13:00 UTC is 08:00-09:00 ET depending on DST — inside the 04:00-09:30
+    // ET pre-market window either way, matching the reported bug's timing.
+    const preMarketCreatedAt = Date.UTC(sevenDaysAgo.getUTCFullYear(), sevenDaysAgo.getUTCMonth(), sevenDaysAgo.getUTCDate(), 13, 0, 0);
+    const sessionCloseTs = nextClose(new Date(preMarketCreatedAt));
+    const sessionOpenTs = nextOpen(new Date(preMarketCreatedAt));
+    const sessionDateKey = etDateString(sessionOpenTs);
+    console.log(`  session under test: ${sessionDateKey} (close ${new Date(sessionCloseTs).toISOString()})`);
+
+    // Ground truth, fetched independently of the engine, to check the fill against.
+    const candles = await getCandles("AAPL", "1M", "1d");
+    const sessionCandle = candles.find((c) => etDateString(c.time * 1000) === sessionDateKey);
+    assert(!!sessionCandle, `have a real historical daily candle for AAPL on ${sessionDateKey} to check the fill against`);
+
+    console.log("\n  -- catches up at the session open --");
+    const cashBeforeCatchup = (await call("GET", "/api/portfolio")).json.data.cash;
+    const fillOrderId = insertRawOrder({ symbol: "AAPL", quantity: 3, createdAt: preMarketCreatedAt });
+    await tick(sessionCloseTs + 60 * 60 * 1000); // 1h after close — well inside the 24h grace window
+    const filledOrder = getOrderRow(fillOrderId);
+    assert(filledOrder.status === "filled", `order fills via catch-up (status=${filledOrder.status}, reason="${filledOrder.status_reason}")`);
+    assert(/caught up/i.test(filledOrder.status_reason ?? ""), `status_reason explains the catch-up (got: "${filledOrder.status_reason}")`);
+    if (sessionCandle) {
+      const expectedFillPrice = Math.round(sessionCandle.open * 1.0003 * 100) / 100; // 0.03% slippage against a buy
+      close(filledOrder.average_fill_price, expectedFillPrice, 0.02, `fill price is the session's real open plus slippage (open=${sessionCandle.open})`);
+    }
+
+    const positionsAfterCatchup = (await call("GET", "/api/positions")).json.data;
+    const aaplPosition = positionsAfterCatchup.find((p) => p.symbol === "AAPL");
+    assert(!!aaplPosition && aaplPosition.quantity === 3, `AAPL position opened from the catch-up fill (qty=${aaplPosition?.quantity})`);
+    const expectedCost = Math.round((filledOrder.average_fill_price * 3 + filledOrder.fees) * 100) / 100;
+    close(aaplPosition.averageCost * 3, expectedCost, 0.02, "position cost basis matches fill price + fees to the cent");
+
+    const cashAfterCatchup = (await call("GET", "/api/portfolio")).json.data.cash;
+    close(cashBeforeCatchup - cashAfterCatchup, expectedCost, 0.02, "cash moved by exactly fill notional + fees, to the cent");
+
+    console.log("\n  -- too stale: expires instead of catching up --");
+    const staleOrderId = insertRawOrder({ symbol: "MSFT", quantity: 1, createdAt: preMarketCreatedAt });
+    await tick(sessionCloseTs + 3 * 24 * 60 * 60 * 1000); // 3 days after close — past the 1-day grace window
+    const staleOrder = getOrderRow(staleOrderId);
+    assert(staleOrder.status === "expired", `order past the grace window expires instead of filling (status=${staleOrder.status})`);
+    assert(staleOrder.filled_quantity === 0, "the stale order was not filled");
+    assert(/wasn't caught up/i.test(staleOrder.status_reason ?? ""), `status_reason explains why it expired instead of catching up (got: "${staleOrder.status_reason}")`);
+
+    console.log("\n  -- price unresolvable: stays pending with a reason, doesn't guess or expire --");
+    const unresolvableOrderId = insertRawOrder({ symbol: "ZZZQQQ-NOT-A-REAL-SYMBOL", quantity: 1, createdAt: preMarketCreatedAt });
+    await tick(sessionCloseTs + 60 * 60 * 1000); // within grace, same offset as the successful case above
+    const unresolvableOrder = getOrderRow(unresolvableOrderId);
+    assert(unresolvableOrder.status === "pending", `stays pending rather than guessing a price or expiring (status=${unresolvableOrder.status})`);
+    assert(unresolvableOrder.filled_quantity === 0, "nothing was filled for the unresolvable order");
+    assert(!!unresolvableOrder.status_reason && /retrying/i.test(unresolvableOrder.status_reason), `status_reason explains it's waiting on a price (got: "${unresolvableOrder.status_reason}")`);
+  } else {
+    console.log("\n== catch-up fills ==\n  SKIPPED — needs direct order insertion and an injected clock; isolated mode only.");
+  }
+
+  // -------------------------------------------------------------------
+  if (ISOLATED) {
+    console.log("\n== sub-dollar/sub-cent precision: average_cost must not be cent-rounded ==");
+    // Direct applyBuyFill/applySellFill calls with hand-picked prices (not
+    // live quotes) so every expected number is independently computable —
+    // this is exactly the bug the lead found live: DOGE $0.07513 -> stored
+    // $0.08 (a real cost-basis distortion, not cosmetic, since average_cost
+    // itself was rounded), and SHIB $0.0000241 -> stored $0 (division by
+    // zero). Fixed by switching average_cost/average_fill_price to
+    // roundPrecise (1e-8) instead of roundCents (2dp) — see pricing.ts.
+    const db = getDb();
+
+    console.log("\n  -- DOGE-like sub-dollar asset: no fees, price unchanged -> exactly $0.00 unrealized --");
+    {
+      const price = 0.075;
+      const qty = 4000;
+      transaction((db) => applyBuyFill(db, "DOGETEST-USD", "DogeTest", "crypto", qty, price, 0, Date.now(), null));
+      const pos = getPositionRow(db, "DOGETEST-USD");
+      close(pos.average_cost, price, 1e-9, `average_cost stores the real price, not cent-rounded (expected ${price})`);
+      const costBasis = Math.round(pos.quantity * pos.average_cost * 100) / 100;
+      close(costBasis, 300, 0.001, `cost basis is exactly $300.00, not a rounding-distorted figure`);
+      const marketValue = Math.round(pos.quantity * price * 100) / 100;
+      const unrealizedPnl = Math.round((marketValue - costBasis) * 100) / 100;
+      close(unrealizedPnl, 0, 0.001, `unrealized P&L is exactly $0.00 before the price has moved, not a phantom loss`);
+    }
+
+    console.log("\n  -- same asset, with a realistic fee: a small fee-sized paper loss, not a distorted one --");
+    {
+      const price = 0.075;
+      const qty = 4000;
+      const fee = 0.3; // 0.1% of $300, matching the real crypto fee model
+      transaction((db) => applyBuyFill(db, "DOGETEST2-USD", "DogeTest2", "crypto", qty, price, fee, Date.now(), null));
+      const pos = getPositionRow(db, "DOGETEST2-USD");
+      const expectedAvgCost = (price * qty + fee) / qty;
+      close(pos.average_cost, expectedAvgCost, 1e-9, `average_cost includes the fee at full precision (expected ${expectedAvgCost})`);
+      const costBasis = Math.round(pos.quantity * pos.average_cost * 100) / 100;
+      close(costBasis, 300.3, 0.001, `cost basis is $300.30 (the fee, not $19+ of rounding distortion)`);
+      const marketValue = Math.round(pos.quantity * price * 100) / 100;
+      const unrealizedPnl = Math.round((marketValue - costBasis) * 100) / 100;
+      close(unrealizedPnl, -0.3, 0.001, `unrealized P&L is exactly -$0.30 (the fee), not -$19-scale distortion`);
+    }
+
+    console.log("\n  -- SHIB-like sub-cent asset: average_cost must not collapse to $0 --");
+    {
+      const price = 0.0000241; // the lead's exact reproduction figure
+      const qty = 1_000_000;
+      transaction((db) => applyBuyFill(db, "SHIBTEST-USD", "ShibTest", "crypto", qty, price, 0, Date.now(), null));
+      const pos = getPositionRow(db, "SHIBTEST-USD");
+      assert(pos.average_cost > 0, `average_cost is NOT rounded to a division-by-zero $0 (got ${pos.average_cost})`);
+      close(pos.average_cost, price, 1e-9, `average_cost preserves sub-cent precision (expected ${price})`);
+      const costBasis = Math.round(pos.quantity * pos.average_cost * 100) / 100;
+      close(costBasis, 24.1, 0.001, `cost basis is exactly $24.10`);
+    }
+
+    console.log("\n  -- SHIB-like realized round trip: sell at a higher price, exact P&L --");
+    {
+      const buyPrice = 0.0000241;
+      const sellPrice = 0.00003; // a real, modest move
+      const qty = 1_000_000;
+      const buyFee = 0.02;
+      const sellFee = 0.03;
+      transaction((db) => applyBuyFill(db, "SHIBTEST2-USD", "ShibTest2", "crypto", qty, buyPrice, buyFee, Date.now(), null));
+      const posBeforeSell = getPositionRow(db, "SHIBTEST2-USD");
+      const closeResult = transaction((db) =>
+        applySellFill(db, "SHIBTEST2-USD", "crypto", qty, sellPrice, sellFee, Date.now(), null),
+      );
+      const expectedProceeds = Math.round((sellPrice * qty - sellFee) * 100) / 100;
+      const expectedCostBasisSold = Math.round(posBeforeSell.average_cost * qty * 100) / 100;
+      const expectedRealizedPnl = Math.round((expectedProceeds - expectedCostBasisSold) * 100) / 100;
+      close(closeResult.realizedPnl, expectedRealizedPnl, 0.01, `SHIB-like realized P&L is exact to the cent (expected ${expectedRealizedPnl})`);
+      assert(!getPositionRow(db, "SHIBTEST2-USD"), "SHIB-like position fully closed");
+    }
+
+    console.log("\n  -- dollar-priced assets unaffected: AAPL-style average_cost still behaves as before --");
+    {
+      const price = 189.42;
+      const qty = 10;
+      const fee = 0;
+      transaction((db) => applyBuyFill(db, "AAPLTEST", "AaplTest", "stock", qty, price, fee, Date.now(), null));
+      const pos = getPositionRow(db, "AAPLTEST");
+      close(pos.average_cost, price, 1e-9, `a normal stock price still stores at full precision (harmless — it's already cent-exact)`);
+      const costBasis = Math.round(pos.quantity * pos.average_cost * 100) / 100;
+      close(costBasis, 1894.2, 0.001, "dollar-priced cost basis still computes correctly");
+    }
+  } else {
+    console.log("\n== sub-dollar/sub-cent precision ==\n  SKIPPED — direct DB fixtures; isolated mode only.");
+  }
 
   // -------------------------------------------------------------------
   console.log(`\n${passed} passed, ${failed} failed`);

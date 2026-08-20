@@ -94,6 +94,12 @@ Deliberately realistic where realism teaches something, forgiving elsewhere.
 - **Market hours are enforced.** US stocks trade 09:30–16:00 ET, Mon–Fri, excluding
   holidays (including early closes). An order placed outside those hours is *queued*,
   not rejected, and fills at the next open — what a real broker does. Crypto is 24/7.
+- **Orders fill whenever the server is running, tab or no tab.** A background worker
+  (`src/instrumentation.ts` + `src/lib/engine/worker.ts`) ticks every ~45s so a queued
+  market order fills at the open even if nobody has the app open. If the *server itself*
+  was down when a session opened, that order is caught up at the real historical opening
+  price the next time it runs, rather than silently expired — see "What is not modelled"
+  below for the one gap that's left. Set `STOCKER_WORKER=0` to disable it.
 - **Trading costs are charged.** $0 commission on stocks, but market orders fill with
   0.03% slippage against you. Crypto pays 0.10%. Small per trade, brutal in aggregate
   — which is exactly the lesson.
@@ -108,8 +114,10 @@ All of it is configurable in Settings if you want a different sandbox.
 
 There is no order book, so your order never moves the price and never partially fills
 because nobody was selling. No dividends, no stock splits, no options, no taxes. Data
-can be delayed by a few minutes. Resting orders are only checked while a Stocker tab
-is open, because there is no background worker.
+can be delayed by a few minutes. The background worker only runs while the Next server
+itself is up — if you close the terminal or shut the machine down, an order queued for
+an open it then misses is caught up at that session's real opening price the next time
+the server runs, not filled the instant the market actually opened.
 
 Treat a great result here as evidence about your process, not a prediction about your
 bank account.
@@ -193,9 +201,10 @@ Pointing them at a running server additionally requires `--target=<url>` **and**
   cannot be known. This is a tool about money; a confident-looking placeholder is worse
   than a blank.
 
-**Good first issues:** a background worker so resting orders fill with the tab closed;
-dividend handling; a proper order-book fill model; CSV export of trade history;
-additional data providers behind the existing `src/lib/market` facade.
+**Good first issues:** dividend handling; a proper order-book fill model; catch-up fill
+support for limit/stop orders (currently market-only — see `src/lib/engine/catchup.ts`
+for why that's a narrower, deliberately conservative choice); CSV export of trade
+history; additional data providers behind the existing `src/lib/market` facade.
 
 ---
 

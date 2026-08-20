@@ -85,9 +85,16 @@ export function useOrderPreview() {
 }
 
 /**
- * Drives the matching engine from the browser. Stocker has no background
- * worker, so resting limit and stop orders only fill while the app is open —
- * this is that heartbeat. Mount it once, in the shell.
+ * Nudges the matching engine from the browser, so a fill shows up promptly in
+ * the tab the trader is watching.
+ *
+ * This is not what makes orders fill. A background worker
+ * (`src/lib/engine/worker.ts`) ticks server-side every ~45s, so resting limit
+ * and stop orders fill with no browser open at all. This hook calls the same
+ * `tick()` through the same route on a shorter 20s beat purely so the UI does
+ * not lag the worker; `tick()` guards against overlapping runs, so the two
+ * callers cannot double-fill. Removing this would cost responsiveness, not
+ * correctness. Mount it once, in the shell.
  */
 export function useEngineHeartbeat(): void {
   const visible = usePageVisible();
